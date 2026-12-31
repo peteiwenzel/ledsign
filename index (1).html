@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LED sign console</title>
+<meta name="claude:search" content="A control panel for a CoolLEDX Bluetooth LED sign that is 96 by 16 pixels. It shows a live dot-matrix preview and sends a clock, a tally counter and a stopwatch to the sign over Web Bluetooth. It works in the Bluefy browser on iPhone and in Chrome on Android. Also known as an LED matrix controller or a CoolLED1248 app alternative.">
+<style>
+:root {
+  --bg: #e6e9ec;
+  --surface: #f6f7f8;
+  --ink: #12171c;
+  --muted: #55616c;
+  --line: #c6cdd3;
+  --good: #1a8f4c;
+  --warn: #b7791f;
+  --bad: #c62f3a;
+  --focus: #2457d6;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1215;
+    --surface: #191d22;
+    --ink: #eceff2;
+    --muted: #8c98a4;
+    --line: #2a3138;
+    --good: #3ddc84;
+    --warn: #f0b429;
+    --bad: #ff6b72;
+    --focus: #7aa2ff;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1215;
+  --surface: #191d22;
+  --ink: #eceff2;
+  --muted: #8c98a4;
+  --line: #2a3138;
+  --good: #3ddc84;
+  --warn: #f0b429;
+  --bad: #ff6b72;
+  --focus: #7aa2ff;
+  color-scheme: dark;
+}
+html { scroll-padding-top: env(safe-area-inset-top, 0px); }
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+  -webkit-text-size-adjust: 100%;
+}
+main { max-width: 560px; margin: 0 auto; padding: 16px 16px 40px; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
+.status { display: inline-flex; align-items: center; gap: 8px; font-size: 0.875rem; color: var(--muted); min-width: 0; }
+.status span.txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46vw; }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line); flex: none; }
+.dot.on { background: var(--good); }
+.dot.wait { background: var(--warn); }
+.dot.bad { background: var(--bad); }
+
+.bezel {
+  background: #07080a;
+  border-radius: 12px;
+  padding: 10px;
+  border: 1px solid #000;
+  box-shadow: inset 0 0 0 1px #1b2026;
+}
+canvas { display: block; width: 100%; height: auto; aspect-ratio: 6 / 1; border-radius: 4px; }
+.caption { margin: 8px 2px 0; font-size: 0.8125rem; color: var(--muted); min-height: 1.2em; }
+
+.row { display: flex; gap: 10px; flex-wrap: wrap; }
+button {
+  font: inherit;
+  font-weight: 600;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+button:active { transform: translateY(1px); }
+button.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+button.go { background: var(--good); border-color: var(--good); color: #fff; }
+button.stop { background: var(--bad); border-color: var(--bad); color: #fff; }
+button[disabled] { opacity: 0.45; cursor: not-allowed; }
+.grow { flex: 1 1 0; }
+
+.connect { margin: 14px 0 6px; }
+.hint { font-size: 0.8125rem; color: var(--muted); margin: 6px 2px 0; }
+.notice { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--warn); border-radius: 8px; padding: 12px 14px; margin: 14px 0 0; font-size: 0.9375rem; }
+
+.seg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 18px 0 14px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
+.seg button { border: 0; border-radius: 0; min-height: 46px; padding: 0 4px; background: transparent; font-weight: 600; font-size: 0.9375rem; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+
+.group { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+.group h2 { font-size: 1rem; margin: 0 0 10px; font-weight: 700; }
+.big { min-height: 64px; font-size: 1.5rem; }
+
+label.check { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--ink); flex: none; }
+input[type="range"] { width: 100%; accent-color: var(--ink); }
+select { font: inherit; min-height: 44px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); padding: 0 10px; }
+
+details { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 12px; }
+summary { cursor: pointer; padding: 14px; font-weight: 700; min-height: 48px; }
+details > .body { padding: 0 14px 14px; display: grid; gap: 12px; }
+.field { display: grid; gap: 6px; }
+.field > .lbl { font-size: 0.875rem; color: var(--muted); }
+pre#log {
+  margin: 0; padding: 10px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  font: 0.75rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+}
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { button:active { transform: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>LED sign console</h1>
+    <div class="status" role="status" aria-live="polite"><i class="dot" id="dot"></i><span class="txt" id="statusTxt">Not connected</span></div>
+  </header>
+
+  <div class="bezel"><canvas id="panel" width="960" height="160" aria-label="Preview of the sign, 96 by 16 LEDs"></canvas></div>
+  <p class="caption" id="caption">Preview of what the sign shows.</p>
+
+  <div class="notice" id="noBt" hidden>
+    This browser can’t use Bluetooth. On iPhone, install the free Bluefy browser and open this page there. On Android, use Chrome.
+  </div>
+
+  <div class="connect">
+    <div class="row">
+      <button class="primary grow" id="connect">Connect sign</button>
+    </div>
+    <p class="hint">Close the CoolLED1248 app first. The sign accepts one connection at a time. When the chooser opens, pick the one named like “CoolLEDX-5E8F”.</p>
+  </div>
+
+  <div class="seg" role="group" aria-label="What the sign shows">
+    <button data-view="clock" aria-pressed="true">Clock</button>
+    <button data-view="stopwatch" aria-pressed="false">Stopwatch</button>
+    <button data-view="counter" aria-pressed="false">Counter</button>
+    <button data-view="all" aria-pressed="false">All three</button>
+  </div>
+
+  <section class="group" data-for="clock all">
+    <h2>Clock</h2>
+    <label class="check"><input type="checkbox" id="h12"> Use 12-hour time</label>
+  </section>
+
+  <section class="group" data-for="stopwatch all">
+    <h2>Stopwatch</h2>
+    <div class="row">
+      <button class="go big grow" id="swToggle">Start</button>
+      <button class="big" id="swReset">Reset</button>
+    </div>
+  </section>
+
+  <section class="group" data-for="counter all">
+    <h2>Counter</h2>
+    <div class="row">
+      <button class="big grow" id="cntMinus" aria-label="Subtract one">−1</button>
+      <button class="big primary grow" id="cntPlus" aria-label="Add one">+1</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="grow" id="cntReset">Reset to 0</button>
+    </div>
+  </section>
+
+  <details>
+    <summary>Settings</summary>
+    <div class="body">
+      <div class="field">
+        <span class="lbl">Brightness: <span id="brVal">128</span></span>
+        <input type="range" id="brightness" min="10" max="255" value="128" aria-label="Brightness">
+      </div>
+      <label class="check"><input type="checkbox" id="comp"> Compensate for send delay so the seconds line up</label>
+      <label class="check"><input type="checkbox" id="sendMode"> Send the display mode after each update</label>
+      <label class="check"><input type="checkbox" id="wake"> Keep the screen on while connected</label>
+      <div class="field">
+        <label class="lbl" for="pkt">Bluetooth packet size</label>
+        <select id="pkt">
+          <option value="auto">Automatic (tries 180, then 100, then 20)</option>
+          <option value="0">180 bytes</option>
+          <option value="1">100 bytes</option>
+          <option value="2">20 bytes (slowest, safest)</option>
+        </select>
+      </div>
+      <div class="row"><button id="test">Send test pattern</button></div>
+      <p class="hint" style="margin:0">The test pattern shows the digits 0 to 9 above seven color bars. Pick a view above to go back.</p>
+    </div>
+  </details>
+
+  <details id="logBox">
+    <summary>Connection log</summary>
+    <div class="body">
+      <pre id="log" aria-live="off"></pre>
+      <div class="row"><button id="copyLog">Copy log</button></div>
+    </div>
+  </details>
+</main>
+
+<script>
+(() => {
+'use strict';
+
+/* ---------- constants ---------- */
+const W = 96, H = 16;
+const SERVICE = '0000fff0-0000-1000-8000-00805f9b34fb', CHARACTERISTIC = '0000fff1-0000-1000-8000-00805f9b34fb';
+const CMD_TEXT = 0x02, CMD_MODE = 0x06, CMD_BRIGHTNESS = 0x08;
+const SIZES = [180, 100, 20];
+const WRITE_DELAY_MS = 20;
+const ACK_TIMEOUT_MS = 2000;
+
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------- storage (always guarded) ---------- */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('ledsign.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('ledsign.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } }
+};
+const S = {
+  view: store.get('view', 'clock'),
+  h12: store.get('h12', false),
+  comp: store.get('comp', true),
+  sendMode: store.get('sendMode', true),
+  wake: store.get('wake', true),
+  pkt: store.get('pkt', 'auto'),
+  brightness: store.get('brightness', 128),
+  count: store.get('count', 0),
+  swRunning: store.get('swRunning', false),
+  swStart: store.get('swStart', 0),
+  swAcc: store.get('swAcc', 0)
+};
+const save = (...keys) => keys.forEach((k) => store.set(k, S[k]));
+
+/* ---------- log ---------- */
+const logs = [];
+function log(msg) {
+  logs.push((performance.now() / 1000).toFixed(1) + 's  ' + msg);
+  if (logs.length > 250) logs.shift();
+  $('log').textContent = logs.join('\n');
+}
+
+/* ---------- 5x7 pixel font ---------- */
+const G = {
+  '0': ['01110','10001','10011','10101','11001','10001','01110'],
+  '1': ['00100','01100','00100','00100','00100','00100','01110'],
+  '2': ['01110','10001','00001','00010','00100','01000','11111'],
+  '3': ['11110','00001','00001','01110','00001','00001','11110'],
+  '4': ['00010','00110','01010','10010','11111','00010','00010'],
+  '5': ['11111','10000','11110','00001','00001','10001','01110'],
+  '6': ['00110','01000','10000','11110','10001','10001','01110'],
+  '7': ['11111','00001','00010','00100','01000','01000','01000'],
+  '8': ['01110','10001','10001','01110','10001','10001','01110'],
+  '9': ['01110','10001','10001','01111','00001','00010','01100'],
+  ':': ['0','0','1','0','1','0','0'],
+  '-': ['000','000','000','111','000','000','000'],
+  ' ': ['00000','00000','00000','00000','00000','00000','00000'],
+  'A': ['01110','10001','10001','11111','10001','10001','10001'],
+  'P': ['11110','10001','10001','11110','10000','10000','10000']
+};
+/* colors are 3-bit masks: 1 = red, 2 = green, 4 = blue */
+const RED = 1, GREEN = 2, YELLOW = 3, BLUE = 4, MAGENTA = 5, CYAN = 6, WHITE = 7;
+
+function measure(s, sx) {
+  let w = 0, n = 0;
+  for (const ch of s) { const g = G[ch]; if (!g) continue; w += g[0].length * sx; n++; }
+  return w + Math.max(0, n - 1) * sx;
+}
+function drawText(buf, s, x, y, sx, sy, color) {
+  let cx = x;
+  for (const ch of s) {
+    const g = G[ch]; if (!g) continue;
+    const gw = g[0].length;
+    for (let r = 0; r < 7; r++) {
+      for (let c = 0; c < gw; c++) {
+        if (g[r][c] !== '1') continue;
+        for (let dy = 0; dy < sy; dy++) for (let dx = 0; dx < sx; dx++) {
+          const px = cx + c * sx + dx, py = y + r * sy + dy;
+          if (px >= 0 && px < W && py >= 0 && py < H) buf[py * W + px] = color;
+        }
+      }
+    }
+    cx += gw * sx + sx;
+  }
+}
+
+/* ---------- views ---------- */
+let lagMs = 600;
+const pad2 = (n) => String(n).padStart(2, '0');
+
+function swElapsedMs() {
+  const base = S.swAcc + (S.swRunning ? Date.now() - S.swStart : 0);
+  return base + (S.swRunning && S.comp ? lagMs : 0);
+}
+function swColor() { return S.swRunning ? GREEN : (S.swAcc > 0 ? YELLOW : WHITE); }
+
+function compose() {
+  const buf = new Uint8Array(W * H);
+  const lag = S.comp ? lagMs : 0;
+  const d = new Date(Date.now() + lag);
+  let h = d.getHours(), ap = '';
+  if (S.h12) { ap = h >= 12 ? 'P' : 'A'; h = h % 12 || 12; }
+  const hs = S.h12 ? String(h).padStart(2, ' ') : pad2(h);
+  const clock = hs + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+
+  const sec = Math.floor(swElapsedMs() / 1000);
+  const sh = Math.floor(sec / 3600), sm = Math.floor((sec % 3600) / 60), ss = sec % 60;
+  const cnt = String(S.count);
+  let key = S.view;
+
+  if (S.view === 'clock') {
+    const sx = 2, tw = measure(clock, sx), total = tw + (ap ? 8 : 0);
+    const x0 = Math.floor((W - total) / 2);
+    drawText(buf, clock, x0, 1, sx, 2, WHITE);
+    if (ap) drawText(buf, ap, x0 + tw + 3, 8, 1, 1, CYAN);
+    key += clock + ap;
+  } else if (S.view === 'stopwatch') {
+    const txt = sh > 0 ? sh + ':' + pad2(sm) + ':' + pad2(ss) : pad2(sm) + ':' + pad2(ss);
+    const sx = sh > 0 ? 2 : 3, tw = measure(txt, sx);
+    drawText(buf, txt, Math.floor((W - tw) / 2), 1, sx, 2, swColor());
+    key += txt + swColor();
+  } else if (S.view === 'counter') {
+    let sx = 3; while (sx > 1 && measure(cnt, sx) > 92) sx--;
+    const tw = measure(cnt, sx);
+    drawText(buf, cnt, Math.floor((W - tw) / 2), 1, sx, 2, RED);
+    key += cnt;
+  } else {
+    const c1 = hs + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds());
+    const c2 = pad2(sh) + ':' + pad2(sm) + ':' + pad2(ss);
+    drawText(buf, c1, Math.floor((48 - measure(c1, 1)) / 2), 0, 1, 1, WHITE);
+    drawText(buf, c2, Math.floor((48 - measure(c2, 1)) / 2), 9, 1, 1, swColor());
+    for (let y = 0; y < H; y++) buf[y * W + 47] = BLUE;
+    let sx = 2; while (sx > 1 && measure(cnt, sx) > 44) sx--;
+    const tw = measure(cnt, sx);
+    drawText(buf, cnt, 49 + Math.floor((47 - tw) / 2), 1, sx, 2, RED);
+    key += c1 + c2 + swColor() + cnt;
+  }
+  return { buf, key };
+}
+
+function testPattern() {
+  const buf = new Uint8Array(W * H);
+  drawText(buf, '0123456789', 1, 0, 1, 1, WHITE);
+  for (let i = 0; i < 7; i++) {
+    for (let x = 0; x < 13; x++) for (let y = 9; y < 16; y++) buf[y * W + 2 + i * 13 + x] = i + 1;
+  }
+  return buf;
+}
+
+/* ---------- preview ---------- */
+const cv = $('panel'), ctx = cv.getContext('2d');
+const LED = ['#171a1e', '#ff3030', '#30ff70', '#ffd630', '#4a78ff', '#ff40f0', '#30e8ff', '#ffffff'];
+function drawPreview(buf) {
+  ctx.fillStyle = '#07080a';
+  ctx.fillRect(0, 0, 960, 160);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = LED[0];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (buf[y * W + x]) continue;
+    ctx.beginPath(); ctx.arc(x * 10 + 5, y * 10 + 5, 3.4, 0, 6.2832); ctx.fill();
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const c = buf[y * W + x]; if (!c) continue;
+    ctx.shadowColor = LED[c]; ctx.shadowBlur = 9; ctx.fillStyle = LED[c];
+    ctx.beginPath(); ctx.arc(x * 10 + 5, y * 10 + 5, 3.9, 0, 6.2832); ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+}
+
+/* ---------- protocol ---------- */
+function escapeBytes(bytes) {
+  const out = [];
+  for (const b of bytes) { if (b === 1 || b === 2 || b === 3) out.push(2, b + 4); else out.push(b); }
+  return out;
+}
+function frame(payload) {
+  const len = payload.length;
+  return Uint8Array.from([1, ...escapeBytes([len >> 8, len & 255, ...payload]), 3]);
+}
+function packPixels(buf) {
+  const planes = [[], [], []];
+  for (let x = 0; x < W; x++) {
+    for (let y0 = 0; y0 < H; y0 += 8) {
+      const acc = [0, 0, 0];
+      for (let y = y0; y < y0 + 8; y++) {
+        const p = buf[y * W + x];
+        for (let c = 0; c < 3; c++) acc[c] = (acc[c] << 1) | ((p >> c) & 1);
+      }
+      for (let c = 0; c < 3; c++) planes[c].push(acc[c]);
+    }
+  }
+  return Uint8Array.from([...planes[0], ...planes[1], ...planes[2]]);
+}
+function textPayload(pix) {
+  const out = new Uint8Array(24 + 1 + 80 + 2 + pix.length);
+  out[24] = 1;            /* one character of metadata */
+  out[25] = 0x30;         /* the sign ignores the character, it just needs a count */
+  out[105] = pix.length >> 8;
+  out[106] = pix.length & 255;
+  out.set(pix, 107);
+  return out;
+}
+function chunkData(data, cmd) {
+  const chunks = [];
+  for (let idx = 0, start = 0; start < data.length; idx++, start += 128) {
+    const part = data.slice(start, start + 128);
+    const body = [0, data.length >> 8, data.length & 255, idx >> 8, idx & 255, part.length, ...part];
+    let x = 0; for (const b of body) x ^= b;
+    chunks.push(Uint8Array.from([cmd, ...body, x]));
+  }
+  return chunks;
+}
+
+/* ---------- Bluetooth ---------- */
+let device = null, chr = null, connected = false, userDisc = false, ackResolve = null;
+let sizeIdx = S.pkt === 'auto' ? store.get('learnedSize', 0) : Number(S.pkt);
+let wakeLock = null;
+
+function setStatus(kind, text) {
+  $('dot').className = 'dot ' + (kind || '');
+  $('statusTxt').textContent = text;
+}
+const hex = (dv) => Array.from(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)).map((b) => b.toString(16).padStart(2, '0')).join(' ');
+
+function onNotify(ev) {
+  log('RX ' + hex(ev.target.value));
+  if (ackResolve) { const r = ackResolve; ackResolve = null; r(true); }
+}
+async function gattWrite(u8) {
+  if (chr.properties.writeWithoutResponse && chr.writeValueWithoutResponse) return chr.writeValueWithoutResponse(u8);
+  return chr.writeValue(u8);
+}
+async function writePackets(bytes) {
+  const step = SIZES[sizeIdx];
+  for (let off = 0; off < bytes.length; off += step) {
+    await gattWrite(bytes.slice(off, off + step));
+    await sleep(WRITE_DELAY_MS);
+  }
+}
+async function sendChunk(bytes) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const p = new Promise((res) => { ackResolve = res; });
+    await writePackets(bytes);
+    const ok = await Promise.race([p, sleep(ACK_TIMEOUT_MS).then(() => false)]);
+    ackResolve = null;
+    if (ok) return true;
+    if (S.pkt === 'auto' && sizeIdx < SIZES.length - 1) {
+      sizeIdx++; store.set('learnedSize', sizeIdx);
+      log('No reply, dropping packet size to ' + SIZES[sizeIdx]);
+      continue;
+    }
+    log('No reply from the sign for a chunk');
+    return false;
+  }
+  return false;
+}
+async function sendBuf(buf) {
+  const chunks = chunkData(textPayload(packPixels(buf)), CMD_TEXT);
+  for (const c of chunks) { if (!(await sendChunk(frame(c)))) return false; }
+  if (S.sendMode) await writePackets(frame([CMD_MODE, 1]));
+  return true;
+}
+let lock = Promise.resolve();
+function exclusive(fn) { const run = lock.then(fn); lock = run.catch(() => {}); return run; }
+
+/* ---------- send loop ---------- */
+let inflight = false, pending = null, subKey = null, curKey = null, lastBuf = null, retryAt = 0, lastMs = 0;
+async function pump() {
+  if (inflight || !pending || !connected) return;
+  inflight = true;
+  const job = pending; pending = null;
+  const t0 = performance.now();
+  try {
+    const ok = await exclusive(() => sendBuf(job.buf));
+    if (ok) {
+      lastMs = performance.now() - t0;
+      lagMs = Math.min(3000, Math.max(100, lagMs * 0.6 + lastMs * 0.4));
+      $('caption').textContent = 'Last update ' + Math.round(lastMs) + ' ms, packets of ' + SIZES[sizeIdx] + ' bytes.';
+    } else { subKey = null; retryAt = Date.now() + 1500; }
+  } catch (e) {
+    log('Send failed: ' + e.message); subKey = null; retryAt = Date.now() + 1500;
+  }
+  inflight = false;
+  if (pending) pump();
+}
+
+let override = null;
+function tick() {
+  let buf, key;
+  if (override) { buf = override; key = 'test'; } else { ({ buf, key } = compose()); }
+  if (key !== curKey) { curKey = key; lastBuf = buf; drawPreview(buf); }
+  if (connected && curKey !== subKey && Date.now() >= retryAt) {
+    subKey = curKey; pending = { buf: lastBuf }; pump();
+  }
+}
+
+/* ---------- connection ---------- */
+async function connectGatt() {
+  setStatus('wait', 'Connecting…');
+  const server = await device.gatt.connect();
+  const svc = await server.getPrimaryService(SERVICE);
+  chr = await svc.getCharacteristic(CHARACTERISTIC);
+  chr.addEventListener('characteristicvaluechanged', onNotify);
+  await chr.startNotifications();
+  connected = true; subKey = null; retryAt = 0;
+  setStatus('on', 'Connected to ' + (device.name || 'sign'));
+  $('connect').textContent = 'Disconnect';
+  log('Connected. Write properties: ' + Object.keys(chr.properties).filter((k) => chr.properties[k]).join(', '));
+  await sendSimple(CMD_BRIGHTNESS, S.brightness).catch(() => {});
+  requestWake();
+}
+function onDisc() {
+  connected = false; chr = null; subKey = null;
+  $('connect').textContent = 'Connect sign';
+  setStatus('bad', 'Disconnected');
+  log('Disconnected');
+  if (!userDisc) autoReconnect();
+}
+async function autoReconnect() {
+  for (let i = 1; i <= 3 && !userDisc && !connected; i++) {
+    await sleep(1500);
+    try { log('Reconnect attempt ' + i); await connectGatt(); return; } catch (e) { log('Reconnect failed: ' + e.message); }
+  }
+  if (!connected) setStatus('bad', 'Disconnected. Tap Connect sign.');
+}
+function sendSimple(cmd, val) {
+  if (!connected) return Promise.resolve();
+  return exclusive(() => writePackets(frame([cmd, val & 255])));
+}
+async function requestWake() {
+  try {
+    if (S.wake && connected && 'wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch (e) { log('Screen wake lock unavailable'); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') requestWake(); });
+
+function describeErr(e) {
+  if (e === undefined || e === null) return 'unknown error';
+  if (typeof e === 'string') return e;
+  const parts = [];
+  if (e.name) parts.push(e.name);
+  if (e.message) parts.push(e.message);
+  if (parts.length) return parts.join(': ');
+  try { const s = JSON.stringify(e); if (s && s !== '{}') return s; } catch (x) { /* ignore */ }
+  return String(e);
+}
+function showProblem(e) {
+  const n = $('noBt');
+  const name = (e && e.name) || '';
+  let msg = 'Bluetooth error: ' + describeErr(e) + '. If you closed the chooser yourself, just tap Connect sign again.';
+  if (name === 'NotFoundError') {
+    msg = 'No sign was chosen. Tap Connect sign again and pick the one named like CoolLEDX. If the list is empty, check that the CoolLED1248 app is fully closed and the sign is powered on.';
+  } else if (name === 'SecurityError' || name === 'NotAllowedError') {
+    msg = 'Bluetooth is blocked here (' + describeErr(e) + '). If this page is shown inside another app or frame, it can’t use Bluetooth. It has to open as its own page in Bluefy.';
+  }
+  n.textContent = msg; n.hidden = false;
+  setStatus('bad', 'Problem. See the note under the preview.');
+}
+$('connect').addEventListener('click', async () => {
+  if (connected) { userDisc = true; device.gatt.disconnect(); return; }
+  setStatus('wait', 'Opening the device chooser…');
+  const waitHint = setTimeout(() => {
+    const n = $('noBt');
+    n.textContent = 'The device chooser has not appeared. Check that Bluefy has Bluetooth permission (iPhone Settings, Bluefy, Bluetooth), then reopen Bluefy. If it does, this page may be inside a frame that blocks the chooser.';
+    n.hidden = false;
+    log('Chooser still pending after 8 s. Framed: ' + (window.top !== window));
+  }, 8000);
+  let lastErr = null;
+  device = null;
+  const attempts = [
+    { acceptAllDevices: true, optionalServices: [SERVICE] },
+    { filters: [{ namePrefix: 'CoolLED' }, { namePrefix: 'coolled' }, { namePrefix: 'Cool' }], optionalServices: [SERVICE] }
+  ];
+  for (const opts of attempts) {
+    try { device = await navigator.bluetooth.requestDevice(opts); break; }
+    catch (e) {
+      lastErr = e;
+      log('Chooser failed (' + (opts.acceptAllDevices ? 'all devices' : 'name filter') + '): ' + describeErr(e));
+      if (e && e.name === 'NotFoundError') break;
+    }
+  }
+  clearTimeout(waitHint);
+  if (!device) { showProblem(lastErr); return; }
+  $('noBt').hidden = true;
+  device.addEventListener('gattserverdisconnected', onDisc);
+  userDisc = false;
+  try { await connectGatt(); } catch (e) {
+    log('Connect failed: ' + describeErr(e));
+    const n = $('noBt');
+    n.textContent = 'Could not connect: ' + describeErr(e) + '. Make sure the CoolLED1248 app is fully closed, then try again.';
+    n.hidden = false;
+    setStatus('bad', 'Could not connect');
+  }
+});
+
+/* ---------- controls ---------- */
+function applyView() {
+  document.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === S.view)));
+  document.querySelectorAll('[data-for]').forEach((g) => { g.hidden = !g.dataset.for.split(' ').includes(S.view); });
+}
+document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+  S.view = b.dataset.view; save('view'); override = null; applyView(); tick();
+}));
+function applySw() {
+  const t = $('swToggle');
+  t.textContent = S.swRunning ? 'Stop' : 'Start';
+  t.className = 'big grow ' + (S.swRunning ? 'stop' : 'go');
+}
+$('swToggle').addEventListener('click', () => {
+  if (S.swRunning) { S.swAcc += Date.now() - S.swStart; S.swRunning = false; }
+  else { S.swStart = Date.now(); S.swRunning = true; }
+  save('swAcc', 'swRunning', 'swStart'); applySw(); tick();
+});
+$('swReset').addEventListener('click', () => {
+  S.swAcc = 0; if (S.swRunning) S.swStart = Date.now();
+  save('swAcc', 'swStart'); tick();
+});
+function bump(n) { S.count = Math.max(-99999, Math.min(99999, S.count + n)); save('count'); tick(); }
+$('cntPlus').addEventListener('click', () => bump(1));
+$('cntMinus').addEventListener('click', () => bump(-1));
+$('cntReset').addEventListener('click', () => { S.count = 0; save('count'); tick(); });
+
+$('h12').addEventListener('change', (e) => { S.h12 = e.target.checked; save('h12'); tick(); });
+$('comp').addEventListener('change', (e) => { S.comp = e.target.checked; save('comp'); });
+$('sendMode').addEventListener('change', (e) => { S.sendMode = e.target.checked; save('sendMode'); });
+$('wake').addEventListener('change', (e) => {
+  S.wake = e.target.checked; save('wake');
+  if (!S.wake && wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; } else requestWake();
+});
+$('pkt').addEventListener('change', (e) => {
+  S.pkt = e.target.value; save('pkt');
+  sizeIdx = S.pkt === 'auto' ? 0 : Number(S.pkt);
+  if (S.pkt === 'auto') store.set('learnedSize', 0);
+});
+$('brightness').addEventListener('input', (e) => { $('brVal').textContent = e.target.value; });
+$('brightness').addEventListener('change', (e) => {
+  S.brightness = Number(e.target.value); save('brightness'); sendSimple(CMD_BRIGHTNESS, S.brightness);
+});
+$('test').addEventListener('click', () => { override = testPattern(); tick(); });
+$('copyLog').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(logs.join('\n')); $('copyLog').textContent = 'Copied'; }
+  catch (e) {
+    const r = document.createRange(); r.selectNodeContents($('log'));
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    $('copyLog').textContent = 'Log selected. Use Copy in the menu.';
+  }
+  setTimeout(() => { $('copyLog').textContent = 'Copy log'; }, 2500);
+});
+
+/* ---------- init ---------- */
+$('h12').checked = S.h12;
+$('comp').checked = S.comp;
+$('sendMode').checked = S.sendMode;
+$('wake').checked = S.wake;
+$('pkt').value = S.pkt === 'auto' ? 'auto' : String(S.pkt);
+$('brightness').value = S.brightness;
+$('brVal').textContent = S.brightness;
+applyView(); applySw();
+if (!('bluetooth' in navigator)) {
+  $('noBt').hidden = false;
+  $('connect').disabled = true;
+  setStatus('bad', 'Bluetooth unavailable');
+}
+log('Ready. Browser: ' + navigator.userAgent);
+log('Bluetooth API: ' + ('bluetooth' in navigator ? 'present' : 'missing') + ', framed: ' + (window.top !== window));
+tick();
+setInterval(tick, 100);
+})();
+</script>
+</body>
+</html>
